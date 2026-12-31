@@ -21,6 +21,8 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install Pillow==12.2.0
       - run: python refresh.py
+        env:
+          GH_TOKEN: ${{ github.token }}
       - name: Publish changed cards
         run: |
           git add -- README.md cards stars.json

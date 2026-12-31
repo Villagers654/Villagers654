@@ -1,5 +1,6 @@
 """Regenerate profile cards using public data only."""
 import json
+import os
 from datetime import datetime, timezone, timedelta
 import re
 import subprocess
@@ -14,6 +15,8 @@ MOD = "https://modtale.net/"
 
 
 def fetch(url):
+    if url.startswith(API + "/") and os.getenv("GH_TOKEN"):
+        return subprocess.check_output(["gh", "api", url], text=True)
     return subprocess.check_output([
         "curl", "-fsSL", "--retry", "3", "--max-time", "45",
         "-A", "Villagers654-profile", url
