@@ -15,10 +15,9 @@ MOD = "https://modtale.net/"
 
 
 def fetch(url):
-    headers = ["-H", "Accept: application/vnd.github.star+json"] if "/stargazers?" in url else []
     return subprocess.check_output([
         "curl", "-fsSL", "--retry", "3", "--max-time", "45",
-        "-A", "Villagers654-profile", *headers, url
+        "-A", "Villagers654-profile", url
     ]).decode()
 
 
@@ -113,8 +112,27 @@ def star_history(repos):
     for name, repo in repos.items():
         if repo["fork"] or not repo["stargazers_count"]:
             continue
-        for star in pages(f"repos/{OWNER}/{name}/stargazers"):
-            counts[date.fromisoformat(star["starred_at"][:10])] += 1
+        query = """
+        query($name:String!, $after:String) {
+          repository(owner:"Villagers654",name:$name) {
+            stargazers(first:100,after:$after,orderBy:{field:STARRED_AT,direction:DESC}) {
+              pageInfo {hasNextPage endCursor}
+              edges {starredAt}
+            }
+          }
+        }"""
+        cursor = None
+        while True:
+            args = ["gh", "api", "graphql", "-f", "query=" + query, "-f", "name=" + name]
+            if cursor:
+                args.extend(["-f", "after=" + cursor])
+            data = json.loads(subprocess.check_output(args))
+            stars = data["data"]["repository"]["stargazers"]
+            days = [date.fromisoformat(e["starredAt"][:10]) for e in stars["edges"]]
+            counts.update(days)
+            if not stars["pageInfo"]["hasNextPage"] or min(days) < dates[0]:
+                break
+            cursor = stars["pageInfo"]["endCursor"]
     values = [counts[day] for day in dates]
     im = Image.open(ASSETS / "GitHub.png").convert("RGBA")
     draw = ImageDraw.Draw(im)
@@ -151,7 +169,7 @@ def main():
     cards.append(card("Fate", None, [
         (27, 134, 14580, "Servers"),
         (174, 161, 1788945, "Users")]))
-    Path("README.md").write_text("\n\n".join(cards) + "\n")
+    Path("README.md").write_text("<br>\n".join(cards) + "\n")
 
 
 if __name__ == "__main__":
