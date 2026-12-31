@@ -148,7 +148,8 @@ def main():
         (68, 108, stars, "Total stars"),
         (219, 167, recent, "Net stars · 30 days")], graph)]
     for name, total in packages.items():
-        cards.append(card(name, GH + "/" + name, [
+        url = "https://venture-emu.org/" if name == "Venture" else GH + "/" + name
+        cards.append(card(name, url, [
             (27, 139, total, "Downloads"),
             (174, 140, repos[name]["stargazers_count"], "Stars")]))
     cards.append(card("Modtale", MOD, modtale_metrics(stats)))
