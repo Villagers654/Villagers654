@@ -1,7 +1,6 @@
 """Regenerate profile cards using public data only."""
 import json
-from datetime import datetime, timezone, timedelta, date
-from collections import Counter
+from datetime import datetime, timezone, timedelta
 import re
 import subprocess
 from pathlib import Path
@@ -85,7 +84,7 @@ def card(name, url, metrics, image=None):
     y = 45 if name == "GitHub" else 132
     details = []
     for x, width, value, label in metrics:
-        if type(value) is not int or value < 0:
+        if type(value) is not int or (value < 0 and name != "GitHub"):
             raise ValueError(label)
         text(image, x, y, f"{value:,}", 25, 680, "#ffffff", width)
         text(image, x, y+21, label, 14, 500, "#b7c8df", width)
@@ -104,52 +103,37 @@ def card(name, url, metrics, image=None):
     return f'<a href="{url}"><img src="{path}" width="100%" alt="{alt}"></a>'
 
 
-def star_history(repos):
-    # GitHub returns timestamps for current stars only. Use 30 UTC calendar days.
+def star_history(total):
+    # The initial series uses public star timestamps. Store end-of-day totals
+    # thereafter so the workflow never needs access to individual stargazers.
     today = datetime.now(timezone.utc).date()
-    dates = [today - timedelta(days=i) for i in reversed(range(30))]
-    counts = Counter()
-    for name, repo in repos.items():
-        if repo["fork"] or not repo["stargazers_count"]:
-            continue
-        query = """
-        query($name:String!, $after:String) {
-          repository(owner:"Villagers654",name:$name) {
-            stargazers(first:100,after:$after,orderBy:{field:STARRED_AT,direction:DESC}) {
-              pageInfo {hasNextPage endCursor}
-              edges {starredAt}
-            }
-          }
-        }"""
-        cursor = None
-        while True:
-            args = ["gh", "api", "graphql", "-f", "query=" + query, "-f", "name=" + name]
-            if cursor:
-                args.extend(["-f", "after=" + cursor])
-            data = json.loads(subprocess.check_output(args))
-            stars = data["data"]["repository"]["stargazers"]
-            days = [date.fromisoformat(e["starredAt"][:10]) for e in stars["edges"]]
-            counts.update(days)
-            if not stars["pageInfo"]["hasNextPage"] or min(days) < dates[0]:
-                break
-            cursor = stars["pageInfo"]["endCursor"]
-    values = [counts[day] for day in dates]
+    path = Path("stars.json")
+    history = json.loads(path.read_text())
+    history[today.isoformat()] = total
+    series = []
+    for offset in reversed(range(31)):
+        day = (today - timedelta(days=offset)).isoformat()
+        series.append(history[max(k for k in history if k <= day)])
+    values = [right - left for left, right in zip(series, series[1:])]
+    path.write_text(json.dumps(dict(sorted(history.items())[-62:]), indent=2) + "\n")
     im = Image.open(ASSETS / "GitHub.png").convert("RGBA")
     draw = ImageDraw.Draw(im)
     draw.line((368,52,368,140), fill="#303944",width=2)
-    peak = max(1, max(values))
+    peak = max(1, max(values)) - min(0, min(values))
+    base = 149 + round(107*min(0,min(values))/peak)
     for i, value in enumerate(values):
         x = 806 + 25*i
-        h = max(4, round(107*value/peak))
-        draw.rounded_rectangle((x,149-h,x+16,149), 2,
-                               fill="#77baff" if value else "#354359")
+        h = max(4, round(107*abs(value)/peak))
+        y = base if value < 0 else base-h
+        draw.rounded_rectangle((x,y,x+16,y+h), 2,
+                               fill="#e38a88" if value < 0 else "#77baff" if value else "#354359")
     return im, sum(values)
 
 
 def main():
     repos = {r["name"]: r for r in pages(f"users/{OWNER}/repos") if not r["private"]}
     stars = sum(r["stargazers_count"] for r in repos.values() if not r["fork"])
-    graph, recent = star_history(repos)
+    graph, recent = star_history(stars)
     home = fetch(MOD)
     payload = re.split(r"window\.INITIAL_DATA\s*=\s*", home, maxsplit=1)[1]
     stats = json.JSONDecoder().raw_decode(payload)[0]["stats"]
@@ -159,7 +143,7 @@ def main():
     Path("cards").mkdir(exist_ok=True)
     cards = [card("GitHub", GH + "?tab=repositories", [
         (68, 108, stars, "Total stars"),
-        (219, 167, recent, "New stars · 30 days")], graph)]
+        (219, 167, recent, "Net stars · 30 days")], graph)]
     for name, total in packages.items():
         cards.append(card(name, GH + "/" + name, [
             (27, 139, total, "Downloads"),
