@@ -2,7 +2,6 @@
 import json
 from datetime import datetime, timezone, timedelta, date
 from collections import Counter
-import os
 import re
 import subprocess
 from pathlib import Path
@@ -17,8 +16,6 @@ MOD = "https://modtale.net/"
 
 def fetch(url):
     headers = ["-H", "Accept: application/vnd.github.star+json"] if "/stargazers?" in url else []
-    if url.startswith(API + "/") and os.getenv("GH_TOKEN"):
-        headers += ["-H", "Authorization: Bearer " + os.environ["GH_TOKEN"]]
     return subprocess.check_output([
         "curl", "-fsSL", "--retry", "3", "--max-time", "45",
         "-A", "Villagers654-profile", *headers, url
